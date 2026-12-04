@@ -1,0 +1,25 @@
+[
+  {
+    "ticker": "DEMO-A",
+    "name": "Example Systems (fictional)",
+    "currency": "USD",
+    "metrics": {
+      "revenue": {"annual": {"2025": 120000000, "2024": 100000000}, "annual_periods": {"2025": "2025-12-31", "2024": "2024-12-31"}, "ttm": 126000000, "ttm_prior_year": 112000000, "ttm_period_end": "2026-03-31"},
+      "net_income": {"annual": {"2025": 19000000, "2024": 14000000}},
+      "free_cash_flow": {"annual": {"2025": 18000000, "2024": 15000000}, "annual_periods": {"2025": "2025-12-31", "2024": "2024-12-31"}},
+      "capex": {"annual": {"2025": 6500000}},
+      "total_debt": {"annual": {"2025": 54000000}, "annual_periods": {"2025": "2025-12-31"}}
+    }
+  },
+  {
+    "ticker": "DEMO-B",
+    "name": "Example Components (fictional)",
+    "currency": "EUR",
+    "metrics": {
+      "revenue": {"annual": {"2025": 80000000, "2024": 85000000}, "annual_periods": {"2025": "2025-12-31", "2024": "2024-12-31"}},
+      "net_income": {"annual": {"2025": -5000000, "2024": 7000000}},
+      "free_cash_flow": {"annual": {"2025": -2000000}, "annual_periods": {"2025": "2025-12-31"}},
+      "total_debt": {"annual": {"2025": 44000000}, "annual_periods": {"2025": "2025-12-31"}}
+    }
+  }
+]

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fundamenta</title>
+  <link rel="stylesheet" href="/static/site.css" />
+  <script defer src="/static/app.js"></script>
+  <script defer src="/static/vendor/alpine-3.14.9.min.js" integrity="sha384-9Ax3MmS9AClxJyd5/zafcXXjxmwFhZCdsT6HJoJjarvCaAkJlk5QDzjLJm+Wdx5F"></script>
+</head>
+<body class="bg-slate-950 text-slate-100">
+  <noscript>Fundamenta needs JavaScript. Cached data is available at /api/overview.</noscript>
+  <main x-data="fundamentaApp()" class="mx-auto max-w-[96rem] px-3 py-5 sm:px-6 lg:px-8">
+    <header class="mb-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h1 class="text-3xl font-bold tracking-tight">Fundamenta</h1>
+          <p class="mt-1 text-sm text-slate-300">Compare companies by cash flow, debt, and annual revenue growth.</p>
+        </div>
+        <nav class="flex flex-wrap gap-2" aria-label="Primary">
+          <button @click="selectPage('overview')" :class="navClass(activePage === 'overview')" type="button">Overview</button>
+          <button @click="selectPage('screener')" :class="navClass(activePage === 'screener')" type="button">Advanced screener</button>
+        </nav>
+      </div>
+      <div x-cloak class="mt-5 flex flex-wrap items-end gap-3">
+        <label x-show="!demo" class="grid gap-1 text-sm" for="fund-select">
+          <span class="text-slate-300">Universe</span>
+          <select id="fund-select" x-model="fund" @change="activePage === 'screener' && runScreen()" class="min-h-10 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2">
+            <option value="">All companies</option>
+            <template x-for="item in overview.funds" :key="item.ticker">
+              <option :value="item.ticker" x-text="item.ticker"></option>
+            </template>
+          </select>
+        </label>
+        <button x-show="!demo" @click="refresh()" :disabled="overview.refresh.running" type="button" class="rounded-lg border border-cyan-700 px-3 py-2 text-sm font-semibold text-cyan-200 disabled:opacity-50">Refresh live data</button>
+        <button @click="toggleMode()" type="button" x-text="demo ? 'Return to live' : 'Open synthetic demo'" class="rounded-lg border border-slate-600 px-3 py-2 text-sm"></button>
+        <button @click="exportRaw()" type="button" class="rounded-lg border border-slate-600 px-3 py-2 text-sm">Write CSV/Parquet</button>
+      </div>
+      <p x-cloak x-show="demo" class="mt-3 rounded-lg bg-amber-950/60 p-3 text-sm font-semibold text-amber-100">DEMO · Fictional companies and synthetic financial data</p>
+      <div x-cloak x-show="!demo" class="mt-3 text-sm text-slate-300" role="status">
+        <p x-text="refreshText()"></p>
+        <p x-show="overview.refresh.last_success_at" class="text-xs text-slate-400" x-text="'Last successful fetch · ' + dateTime(overview.refresh.last_success_at)"></p>
+      </div>
+      <p x-show="notice" x-text="notice" aria-live="polite" class="mt-3 break-all text-sm text-cyan-200"></p>
+    </header>
+
+    <section x-cloak x-show="!demo && overview.funds.length" aria-label="ETF holdings coverage" class="mb-4 grid gap-2 sm:grid-cols-2">
+      <template x-for="item in overview.funds" :key="item.ticker">
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-3 text-sm">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <a :href="item.source_url" target="_blank" rel="noopener noreferrer" class="font-semibold text-cyan-200 underline" x-text="item.ticker + ' · ' + item.name"></a>
+            <span class="text-slate-200" x-text="coverageText(item)"></span>
+          </div>
+          <p class="mt-1 text-xs text-slate-400" x-text="item.source + ' · Holdings as of ' + (item.as_of ?? 'unknown')"></p>
+          <p class="mt-1 text-xs text-slate-400" x-show="item.fetched_at" x-text="'Fetched ' + dateTime(item.fetched_at)"></p>
+          <p class="mt-1 text-xs text-amber-200" x-show="item.stale || item.error || item.warning" x-text="[item.stale ? 'Stale holdings' : '', item.error, item.warning].filter(Boolean).join(' · ')"></p>
+          <details class="mt-1 text-xs text-slate-300" x-show="item.other.length">
+            <summary>Cash and other positions</summary>
+            <template x-for="(entry, index) in item.other" :key="index">
+              <p x-text="entry.name + ' · ' + cell('growth', entry.weight_pct)"></p>
+            </template>
+          </details>
+        </article>
+      </template>
+    </section>
+
+    <section x-cloak x-show="activePage === 'overview'" class="rounded-2xl border border-slate-800 bg-slate-900/70" aria-labelledby="overview-heading">
+      <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-800 px-4 py-3">
+        <h2 id="overview-heading" class="font-semibold">Fundamentals table</h2>
+        <p class="text-sm text-slate-400" x-text="sortedOverviewRows().length + ' equity rows'"></p>
+      </div>
+      <p x-show="!sortedOverviewRows().length" class="p-4 text-slate-300">No holdings are available for this view.</p>
+      <div class="hidden overflow-x-auto xl:block">
+        <table class="w-full divide-y divide-slate-800 text-sm">
+          <thead class="bg-slate-950/80 text-left text-xs text-slate-300">
+            <tr>
+              <template x-for="column in overview.columns" :key="column.key">
+                <th scope="col" :aria-sort="ariaSort(overviewSort, column.key)" class="px-3 py-3">
+                  <button @click="setOverviewSort(column.key)" type="button" class="text-left font-semibold hover:text-cyan-200">
+                    <span x-text="column.label"></span>
+                    <span aria-hidden="true" x-text="sortIndicator(overviewSort, column.key)"></span>
+                  </button>
+                </th>
+              </template>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            <template x-for="row in sortedOverviewRows()" :key="row.id">
+              <tr class="align-top hover:bg-slate-800/40">
+                <template x-for="column in overview.columns" :key="column.key">
+                  <td class="px-3 py-3" :class="column.key === 'warnings' ? 'min-w-32 text-xs text-amber-200' : ''">
+                    <span :class="column.kind === 'growth' ? growthBadgeClass(row[column.key]) : ''" x-text="cell(column.kind, row[column.key])"></span>
+                  </td>
+                </template>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid gap-3 p-4 xl:hidden">
+        <template x-for="row in sortedOverviewRows()" :key="row.id">
+          <article class="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <h3 class="font-semibold" x-text="[row.ticker, row.company_name].filter(Boolean).join(' · ')"></h3>
+            <p class="mt-1 text-xs text-slate-300" x-text="[row.status, row.source, row.currency, row.fetched_at && dateTime(row.fetched_at)].filter(Boolean).join(' · ')"></p>
+            <p class="mt-1 text-xs text-slate-400" x-text="[row.period && 'Fiscal period ' + row.period, row.memberships_text].filter(Boolean).join(' · ')"></p>
+            <div class="mt-3 grid grid-cols-2 gap-2">
+              <template x-for="column in overview.columns.filter(item => ['growth', 'multiple'].includes(item.kind))" :key="column.key">
+                <button @click="setOverviewSort(column.key)" type="button" class="rounded-lg bg-slate-900 p-2 text-left">
+                  <span class="block text-xs text-slate-400" x-text="column.label + ' ' + sortIndicator(overviewSort, column.key)"></span>
+                  <span :class="column.kind === 'growth' ? growthBadgeClass(row[column.key]) : 'font-semibold'" x-text="cell(column.kind, row[column.key])"></span>
+                </button>
+              </template>
+            </div>
+            <p x-show="row.warnings" class="mt-2 text-xs text-amber-200" x-text="row.warnings"></p>
+          </article>
+        </template>
+      </div>
+    </section>
+
+    <section x-cloak x-show="activePage === 'screener'" class="grid grid-cols-1 gap-4 lg:grid-cols-[370px_minmax(0,1fr)]">
+      <aside class="min-w-0 space-y-4">
+        <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 shadow-xl" aria-labelledby="filter-heading">
+          <div class="mb-4 space-y-1">
+            <h2 id="filter-heading" class="font-semibold">Advanced screening</h2>
+            <p class="text-sm text-slate-400">Combine filters with AND/OR and save them for reuse.</p>
+          </div>
+          <div class="mb-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+            <label class="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Top-level logic</label>
+            <div class="grid grid-cols-2 gap-2">
+              <button @click="root.operator = 'AND'; runScreen()" :class="logicButtonClass(root.operator === 'AND')" type="button">Match all (AND)</button>
+              <button @click="root.operator = 'OR'; runScreen()" :class="logicButtonClass(root.operator === 'OR')" type="button">Match any (OR)</button>
+            </div>
+          </div>
+          <div x-show="root.children.length === 0" class="mb-3 rounded-xl border border-dashed border-slate-700 bg-slate-950/60 p-4 text-sm text-slate-300">No filters yet — showing all available companies.</div>
+          <div class="mb-4 grid gap-2 sm:grid-cols-2">
+            <template x-for="preset in presets" :key="preset.label">
+              <div class="rounded-lg border border-slate-700 bg-slate-950/70 p-3">
+                <label class="block text-xs font-semibold" :for="'preset-' + preset.columnKey" x-text="preset.label"></label>
+                <div class="mt-2 flex items-center gap-2">
+                  <span x-text="preset.op" aria-hidden="true"></span>
+                  <input :id="'preset-' + preset.columnKey" x-model.number="preset.value" class="min-w-0 w-full rounded-md border border-slate-600 bg-slate-900 p-2 text-sm" type="number" step="any" :aria-label="preset.label + ' ' + preset.op + ' threshold (' + preset.unit + ')'" />
+                  <span x-text="preset.unit"></span>
+                </div>
+                <button @click="addPreset(preset)" :disabled="!validValue(preset.value)" :aria-label="'Add ' + preset.label" type="button" class="mt-2 rounded-md border border-cyan-700 px-3 py-1 text-sm hover:bg-cyan-950 disabled:opacity-50">Add</button>
+              </div>
+            </template>
+          </div>
+          <template x-for="(child, index) in root.children" :key="child.id">
+            <div class="mb-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+              <div class="mb-2 flex items-center justify-between"><span class="rounded-full bg-slate-800 px-2 py-1 text-xs font-semibold" x-text="child.type === 'group' ? 'Nested group' : 'Criterion ' + (index + 1)"></span><button @click="root.children.splice(index, 1); runScreen()" type="button" class="text-xs font-semibold text-red-300">Remove</button></div>
+              <template x-if="child.type === 'criterion'">
+                <div class="grid gap-2">
+                  <select aria-label="Criterion metric" x-model="child.columnKey" @change="syncCriterion(child)" class="min-h-11 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"><option value="" disabled>Saved metric</option><template x-for="column in filterableColumns" :key="column.key"><option :value="column.key" x-text="column.label"></option></template></select>
+                  <div class="grid grid-cols-[72px_minmax(0,1fr)] gap-2"><select aria-label="Criterion operator" x-model="child.op" @change="runScreen()" class="min-h-11 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"><option>&gt;</option><option>&gt;=</option><option>&lt;</option><option>&lt;=</option><option>=</option><option>!=</option></select><input x-model.number="child.value" @input.debounce.250ms="runScreen" type="number" step="any" aria-label="Criterion threshold" inputmode="decimal" class="min-h-11 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm" /></div>
+                </div>
+              </template>
+              <template x-if="child.type === 'group'">
+                <div class="space-y-3">
+                  <div class="grid grid-cols-2 gap-2"><button @click="child.operator = 'AND'; runScreen()" :class="logicButtonClass(child.operator === 'AND')" type="button">Nested AND</button><button @click="child.operator = 'OR'; runScreen()" :class="logicButtonClass(child.operator === 'OR')" type="button">Nested OR</button></div>
+                  <template x-for="(nested, nestedIndex) in child.children" :key="nested.id"><div class="grid gap-2 rounded-lg bg-slate-900 p-2"><select aria-label="Nested criterion metric" x-model="nested.columnKey" @change="syncCriterion(nested)" class="min-h-11 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"><option value="" disabled>Saved metric</option><template x-for="column in filterableColumns" :key="column.key"><option :value="column.key" x-text="column.label"></option></template></select><div class="grid grid-cols-[72px_minmax(0,1fr)] gap-2"><select aria-label="Nested criterion operator" x-model="nested.op" @change="runScreen()" class="min-h-11 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"><option>&gt;</option><option>&gt;=</option><option>&lt;</option><option>&lt;=</option><option>=</option><option>!=</option></select><input x-model.number="nested.value" @input.debounce.250ms="runScreen" type="number" step="any" aria-label="Criterion threshold" inputmode="decimal" class="min-h-11 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" /></div><button @click="child.children.splice(nestedIndex, 1); runScreen()" type="button" class="rounded-lg border border-red-900 py-2 text-sm font-semibold text-red-300">Remove nested criterion</button></div></template>
+                  <button @click="child.children.push(newCriterion()); runScreen()" type="button" class="w-full rounded-lg border border-slate-700 py-2 text-sm font-semibold">Add criterion inside group</button>
+                </div>
+              </template>
+            </div>
+          </template>
+          <div class="grid gap-2 sm:grid-cols-3"><button @click="addCriterion('AND')" type="button" class="rounded-lg border border-slate-700 px-3 py-2 text-sm font-semibold">+ AND</button><button @click="addCriterion('OR')" type="button" class="rounded-lg border border-slate-700 px-3 py-2 text-sm font-semibold">+ OR</button><button @click="root.children.push(newGroup()); runScreen()" type="button" class="rounded-lg border border-slate-700 px-3 py-2 text-sm font-semibold">+ Group</button></div>
+        </section>
+        <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-4" aria-labelledby="saved-heading">
+          <h2 id="saved-heading" class="mb-3 font-semibold">Saved filters</h2>
+          <div class="space-y-2"><template x-for="filter in savedFilters" :key="filter.id"><button @click="loadFilter(filter)" type="button" class="block w-full rounded-lg border border-slate-800 p-3 text-left hover:bg-slate-800"><span class="block font-medium" x-text="filter.name"></span><span class="block text-xs text-slate-400" x-text="filter.description"></span></button></template></div>
+          <div class="mt-3 grid gap-2"><input aria-label="Filter name" x-model="saveName" placeholder="Name this filter" class="min-h-11 min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" /><button @click="saveFilter" type="button" class="rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-950">Save current filter</button></div>
+        </section>
+      </aside>
+      <section class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70" aria-labelledby="screen-results-heading">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 p-4">
+          <div>
+            <h2 id="screen-results-heading" class="font-semibold">Screening results</h2>
+            <p class="text-sm text-slate-400" x-text="matched + ' of ' + total + ' rows match'"></p>
+          </div>
+          <button @click="clearFilters()" class="rounded-lg border border-slate-700 px-3 py-2 text-sm font-semibold" type="button">Clear criteria</button>
+        </div>
+        <p x-show="!rows.length" class="p-4 text-slate-300">No companies match the current view.</p>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-800 text-sm">
+            <thead class="bg-slate-950/80 text-left text-xs text-slate-300">
+              <tr>
+                <template x-for="column in screenerColumns.slice(0, 5)" :key="column.key">
+                  <th scope="col" :aria-sort="ariaSort(screenSort, column.key)" class="px-3 py-3">
+                    <button @click="setScreenSort(column.key)" type="button" class="text-left font-semibold">
+                      <span x-text="column.label"></span>
+                      <span aria-hidden="true" x-text="sortIndicator(screenSort, column.key)"></span>
+                    </button>
+                  </th>
+                </template>
+                <th scope="col" class="px-3 py-3">Warnings</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800">
+              <template x-for="row in sortedScreenRows()" :key="row.ticker">
+                <tr class="align-top">
+                  <template x-for="column in screenerColumns.slice(0, 5)" :key="column.key">
+                    <td class="px-3 py-3">
+                      <div x-show="column.kind === 'company'" class="min-w-32">
+                        <p x-text="row.ticker + ' · ' + row.name"></p>
+                        <p class="mt-1 text-xs text-slate-400" x-text="[row.status, row.source, row.fetched_at && dateTime(row.fetched_at)].filter(Boolean).join(' · ')"></p>
+                      </div>
+                      <span x-show="column.kind !== 'company'" x-text="cell(column.kind, getMetricCell(row, column))"></span>
+                    </td>
+                  </template>
+                  <td class="min-w-40 px-3 py-3 text-xs text-amber-200" x-text="warningText(row)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+    <footer class="mt-4 text-xs text-slate-400">For research only. Data may be inaccurate or delayed. This tool does not provide investment advice.</footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,14 @@
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+.env.*
+!.env.example
+*.pyc
+*.egg-info/
+build/
+dist/
+data/cache/
+data/raw/
+data/tracked_tickers.json
+test-results/
